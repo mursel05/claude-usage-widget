@@ -11,8 +11,8 @@ android {
         applicationId = "az.mursal.claudeusage"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.5.0"
+        versionCode = 8
+        versionName = "1.6.0"
     }
 
     // Stable key from CI secrets so every build installs over the previous one.

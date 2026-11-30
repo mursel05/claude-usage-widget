@@ -6,11 +6,15 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
@@ -106,29 +110,78 @@ object WidgetRenderer {
         dim: Boolean,
     ) {
         val pct = window?.percent
-        val level = levelColor(context, pct)
-        views.setImageViewBitmap(ringId, ringBitmap(pct, level ?: context.getColor(R.color.accent)))
-        // ImageView.setImageAlpha and TextView.setTextColor are both safe RemoteViews calls on every API level.
-        views.setInt(ringId, "setImageAlpha", if (dim) DIM_ALPHA else 255)
         views.setTextViewText(pctId, pct?.let { "$it%" } ?: context.getString(R.string.placeholder))
-        views.setTextColor(pctId, withAlpha(level ?: context.getColor(R.color.text_primary), dim))
         views.setTextViewText(resetId, resetLabel(window, now))
-        views.setTextColor(resetId, withAlpha(context.getColor(R.color.text_secondary), dim))
+        // ImageView.setImageAlpha is a safe RemoteViews call on every API level.
+        views.setInt(ringId, "setImageAlpha", if (dim) DIM_ALPHA else 255)
+
+        val day = palette(context, night = false)
+        val night = palette(context, night = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            // Android 12+: hand the launcher both colour sets so it switches instantly with the system theme.
+            // The arc is drawn white and tinted (default SRC_IN), so one bitmap serves both themes.
+            views.setImageViewBitmap(ringId, ringBitmap(pct, Color.WHITE))
+            views.setColorStateList(
+                ringId, "setImageTintList",
+                ColorStateList.valueOf(day.arc(pct)), ColorStateList.valueOf(night.arc(pct)),
+            )
+            views.setColorInt(pctId, "setTextColor", withAlpha(day.pctText(pct), dim), withAlpha(night.pctText(pct), dim))
+            views.setColorInt(resetId, "setTextColor", withAlpha(day.secondary, dim), withAlpha(night.secondary, dim))
+        } else {
+            // Older Android: use the theme active right now; the 1-minute tick re-renders after a switch.
+            val p = if (isNight(context)) night else day
+            views.setImageViewBitmap(ringId, ringBitmap(pct, p.arc(pct)))
+            views.setTextColor(pctId, withAlpha(p.pctText(pct), dim))
+            views.setTextColor(resetId, withAlpha(p.secondary, dim))
+        }
     }
 
     private fun withAlpha(color: Int, dim: Boolean): Int =
         if (dim) (color and 0x00FFFFFF) or (DIM_ALPHA shl 24) else color
 
-    /** null = normal level (accent ring, white text). */
-    private fun levelColor(context: Context, pct: Int?): Int? = when {
-        pct == null -> null
-        pct >= 90 -> context.getColor(R.color.level_critical)
-        pct >= 70 -> context.getColor(R.color.level_warn)
-        else -> null
+    /** Colours the renderer applies at runtime, resolved for one theme. */
+    private class Palette(
+        val accent: Int,
+        val warn: Int,
+        val critical: Int,
+        val primary: Int,
+        val secondary: Int,
+    ) {
+        /** null = normal level. */
+        private fun level(pct: Int?): Int? = when {
+            pct == null -> null
+            pct >= 90 -> critical
+            pct >= 70 -> warn
+            else -> null
+        }
+
+        fun arc(pct: Int?): Int = level(pct) ?: accent
+        fun pctText(pct: Int?): Int = level(pct) ?: primary
     }
 
+    private fun palette(context: Context, night: Boolean): Palette {
+        val config = Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+        }
+        val c = context.createConfigurationContext(config)
+        return Palette(
+            accent = c.getColor(R.color.accent),
+            warn = c.getColor(R.color.level_warn),
+            critical = c.getColor(R.color.level_critical),
+            primary = c.getColor(R.color.text_primary),
+            secondary = c.getColor(R.color.text_secondary),
+        )
+    }
+
+    private fun isNight(context: Context): Boolean =
+        (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+
+    /** Arc only; the track is the ring_track drawable underneath, coloured by the launcher. */
     private fun ringBitmap(pct: Int?, color: Int): Bitmap {
         val bmp = Bitmap.createBitmap(RING_PX, RING_PX, Bitmap.Config.ARGB_8888)
+        if (pct == null || pct <= 0) return bmp
         val canvas = Canvas(bmp)
         val inset = RING_STROKE_PX / 2f
         val rect = RectF(inset, inset, RING_PX - inset, RING_PX - inset)
@@ -136,13 +189,9 @@ object WidgetRenderer {
             style = Paint.Style.STROKE
             strokeWidth = RING_STROKE_PX
             strokeCap = Paint.Cap.ROUND
+            this.color = color
         }
-        paint.color = 0x1FFFFFFF // track: 12% white
-        canvas.drawArc(rect, 0f, 360f, false, paint)
-        if (pct != null && pct > 0) {
-            paint.color = color
-            canvas.drawArc(rect, -90f, 360f * pct.coerceAtMost(100) / 100f, false, paint)
-        }
+        canvas.drawArc(rect, -90f, 360f * pct.coerceAtMost(100) / 100f, false, paint)
         return bmp
     }
 

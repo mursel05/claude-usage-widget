@@ -101,13 +101,13 @@ class LoginActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@LoginActivity).apply {
                     text = getString(R.string.login_hint_title)
-                    setTextColor(getColor(R.color.text_primary))
+                    setTextColor(getColor(R.color.login_text_primary))
                     textSize = 16f
                     setTypeface(typeface, Typeface.BOLD)
                 })
                 addView(TextView(this@LoginActivity).apply {
                     text = getString(R.string.login_hint)
-                    setTextColor(getColor(R.color.text_secondary))
+                    setTextColor(getColor(R.color.login_text_secondary))
                     textSize = 14f
                     setPadding(0, (2 * dp).toInt(), 0, 0)
                 })

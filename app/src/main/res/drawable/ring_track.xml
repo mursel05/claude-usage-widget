@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ring track behind the usage arc. Same geometry as WidgetRenderer.ringBitmap (240px, 24px stroke),
+     but as a resource so the launcher re-colours it when the system theme flips. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+    <path
+        android:pathData="M120,12a108,108 0,1 1,-0.01 0"
+        android:strokeWidth="24"
+        android:strokeColor="@color/track" />
+</vector>
