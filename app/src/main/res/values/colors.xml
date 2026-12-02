@@ -11,6 +11,7 @@
     <color name="pill_bg">#0F000000</color>
     <!-- Darker than the dark-mode levels so they stay readable on a light background. -->
     <color name="level_warn">#FFB7791F</color>
+    <color name="device_online">#FF1F883D</color>
     <color name="level_critical">#FFD63B3B</color>
 
     <!-- Theme-independent: launcher icon and the always-dark login banner. -->

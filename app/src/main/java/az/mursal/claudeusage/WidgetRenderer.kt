@@ -30,6 +30,7 @@ object WidgetRenderer {
     private const val TICK_MS = 60_000L
     private const val DIM_ALPHA = 100 // of 255
     private const val USAGE_PAGE = "https://claude.ai/settings/usage"
+    private const val DEVICE_FRESH_MS = 60 * 60_000L
 
     fun renderAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
@@ -70,6 +71,8 @@ object WidgetRenderer {
         val loading = s.refreshing
         bindRing(context, views, s.fiveHour, R.id.five_ring, R.id.five_pct, R.id.five_reset, now, loading)
         bindRing(context, views, s.weekly, R.id.week_ring, R.id.week_pct, R.id.week_reset, now, loading)
+
+        bindDevice(context, views, s.device, now, loading)
 
         val statusText = if (s.status == Status.ERROR) s.errorMessage else null
 
@@ -136,6 +139,42 @@ object WidgetRenderer {
         }
     }
 
+    private fun bindDevice(context: Context, views: RemoteViews, device: RemoteDevice?, now: Long, dim: Boolean) {
+        if (device == null) {
+            views.setViewVisibility(R.id.device_row, View.GONE)
+            return
+        }
+        views.setViewVisibility(R.id.device_row, View.VISIBLE)
+        val seen = device.lastSeenAt
+        views.setTextViewText(R.id.device_text, seen?.let { "${device.name} · seen ${formatAgo(now - it)}" } ?: device.name)
+        val fresh = seen != null && now - seen < DEVICE_FRESH_MS
+        val day = palette(context, night = false)
+        val night = palette(context, night = true)
+        val dayColor = withAlpha(if (fresh) day.online else day.secondary, dim)
+        val nightColor = withAlpha(if (fresh) night.online else night.secondary, dim)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColorStateList(
+                R.id.device_icon, "setImageTintList",
+                ColorStateList.valueOf(dayColor), ColorStateList.valueOf(nightColor),
+            )
+            views.setColorInt(R.id.device_text, "setTextColor", dayColor, nightColor)
+        } else {
+            val color = if (isNight(context)) nightColor else dayColor
+            views.setInt(R.id.device_icon, "setColorFilter", color)
+            views.setTextColor(R.id.device_text, color)
+        }
+    }
+
+    internal fun formatAgo(ms: Long): String {
+        val min = ms.coerceAtLeast(0) / 60_000
+        return when {
+            min < 1 -> "just now"
+            min < 60 -> "${min}m ago"
+            min < 1440 -> "${min / 60}h ago"
+            else -> "${min / 1440}d ago"
+        }
+    }
+
     private fun withAlpha(color: Int, dim: Boolean): Int =
         if (dim) (color and 0x00FFFFFF) or (DIM_ALPHA shl 24) else color
 
@@ -146,6 +185,7 @@ object WidgetRenderer {
         val critical: Int,
         val primary: Int,
         val secondary: Int,
+        val online: Int,
     ) {
         /** null = normal level. */
         private fun level(pct: Int?): Int? = when {
@@ -171,6 +211,7 @@ object WidgetRenderer {
             critical = c.getColor(R.color.level_critical),
             primary = c.getColor(R.color.text_primary),
             secondary = c.getColor(R.color.text_secondary),
+            online = c.getColor(R.color.device_online),
         )
     }
 

@@ -22,7 +22,53 @@ object ClaudeApi {
         data class Failed(val message: String) : Result
     }
 
+    sealed interface DeviceResult {
+        data class Found(val device: RemoteDevice) : DeviceResult
+        data object None : DeviceResult
+        data object Failed : DeviceResult
+    }
+
     private const val TIMEOUT_MS = 15_000
+
+    fun fetchDevice(credentials: Credentials): DeviceResult {
+        val url = URL("https://claude.ai/api/organizations/${credentials.orgId}/cowork/remote_devices")
+        val conn = url.openConnection() as HttpURLConnection
+        return try {
+            conn.connectTimeout = TIMEOUT_MS
+            conn.readTimeout = TIMEOUT_MS
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Cookie", credentials.cookie)
+            conn.setRequestProperty("User-Agent", credentials.userAgent)
+            conn.setRequestProperty("Accept", "application/json")
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return DeviceResult.Failed
+            parseDevices(conn.inputStream.bufferedReader().use { it.readText() })
+        } catch (e: IOException) {
+            DeviceResult.Failed
+        } catch (e: JSONException) {
+            DeviceResult.Failed
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun parseDevices(body: String): DeviceResult {
+        val root = JSONObject(body)
+        val list = root.getJSONArray("devices")
+        val defaultId = root.optJSONObject("default_device")?.optString("id")?.takeIf { it.isNotBlank() }
+        val devices = (0 until list.length()).mapNotNull { i ->
+            val d = list.optJSONObject(i) ?: return@mapNotNull null
+            if (!d.isNull("revoked_at")) return@mapNotNull null
+            val id = d.optString("id")
+            val name = d.optString("display_name").takeIf { !d.isNull("display_name") && it.isNotBlank() }
+                ?: return@mapNotNull null
+            val seen = d.optString("last_seen_at").takeIf { !d.isNull("last_seen_at") && it.isNotBlank() }
+                ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+            id to RemoteDevice(name, seen)
+        }
+        val chosen = devices.firstOrNull { it.first == defaultId }?.second
+            ?: devices.maxByOrNull { it.second.lastSeenAt ?: 0L }?.second
+        return chosen?.let { DeviceResult.Found(it) } ?: DeviceResult.None
+    }
 
     /** Blocking; call off the main thread. */
     fun fetchUsage(credentials: Credentials): Result {

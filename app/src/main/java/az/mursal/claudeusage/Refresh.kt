@@ -55,8 +55,14 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             store.lastAttemptAt = System.currentTimeMillis()
 
             when (val result = withContext(Dispatchers.IO) { ClaudeApi.fetchUsage(credentials) }) {
-                is ClaudeApi.Result.Ok ->
+                is ClaudeApi.Result.Ok -> {
                     store.saveUsage(result.fiveHour, result.weekly, result.resets, System.currentTimeMillis())
+                    when (val device = withContext(Dispatchers.IO) { ClaudeApi.fetchDevice(credentials) }) {
+                        is ClaudeApi.DeviceResult.Found -> store.saveDevice(device.device)
+                        ClaudeApi.DeviceResult.None -> store.saveDevice(null)
+                        ClaudeApi.DeviceResult.Failed -> Unit
+                    }
+                }
                 ClaudeApi.Result.AuthExpired -> store.markAuthExpired()
                 is ClaudeApi.Result.Failed -> store.markError(result.message)
             }

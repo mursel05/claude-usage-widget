@@ -9,6 +9,8 @@ data class UsageWindow(val percent: Int?, val resetsAt: Long?)
 /** Free limit resets ("Reset for free" on the usage page). [expiresAt]: earliest expiry, epoch millis. */
 data class FreeResets(val count: Int, val expiresAt: Long?)
 
+data class RemoteDevice(val name: String, val lastSeenAt: Long?)
+
 data class Credentials(val cookie: String, val orgId: String, val userAgent: String)
 
 enum class Status { SIGNED_OUT, OK, AUTH_EXPIRED, ERROR }
@@ -22,6 +24,7 @@ data class Snapshot(
     val fetchedAt: Long,
     val errorMessage: String?,
     val refreshing: Boolean,
+    val device: RemoteDevice?,
 )
 
 /**
@@ -62,6 +65,18 @@ class UsageStore(context: Context) {
             .apply()
     }
 
+    fun saveDevice(device: RemoteDevice?) {
+        prefs.edit().apply {
+            if (device == null) {
+                remove(KEY_DEVICE_NAME)
+                remove(KEY_DEVICE_SEEN)
+            } else {
+                putString(KEY_DEVICE_NAME, device.name)
+                putLong(KEY_DEVICE_SEEN, device.lastSeenAt ?: 0L)
+            }
+        }.apply()
+    }
+
     fun markAuthExpired() {
         prefs.edit().putString(KEY_STATUS, Status.AUTH_EXPIRED.name).remove(KEY_ERROR).apply()
     }
@@ -100,6 +115,9 @@ class UsageStore(context: Context) {
             fetchedAt = fetchedAt,
             errorMessage = prefs.getString(KEY_ERROR, null),
             refreshing = isRefreshing(),
+            device = prefs.getString(KEY_DEVICE_NAME, null)?.let {
+                RemoteDevice(it, prefs.getLong(KEY_DEVICE_SEEN, 0L).takeIf { t -> t > 0L })
+            },
         )
     }
 
@@ -126,6 +144,8 @@ class UsageStore(context: Context) {
         const val REFRESH_TIMEOUT_MS = 60_000L
         const val KEY_RESETS_COUNT = "resets_count"
         const val KEY_RESETS_UNTIL = "resets_until"
+        const val KEY_DEVICE_NAME = "device_name"
+        const val KEY_DEVICE_SEEN = "device_seen"
         const val PREFIX_FIVE = "five"
         const val PREFIX_WEEK = "week"
     }

@@ -9,5 +9,6 @@
     <color name="resets_bg">#0FFFFFFF</color>
     <color name="pill_bg">#14FFFFFF</color>
     <color name="level_warn">#FFF5A524</color>
+    <color name="device_online">#FF3FB950</color>
     <color name="level_critical">#FFF05252</color>
 </resources>
