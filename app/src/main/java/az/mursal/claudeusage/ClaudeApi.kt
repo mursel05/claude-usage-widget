@@ -23,7 +23,7 @@ object ClaudeApi {
     }
 
     sealed interface DeviceResult {
-        data class Found(val device: RemoteDevice) : DeviceResult
+        data class Found(val name: String, val connected: Boolean, val lastPingAt: Long?) : DeviceResult
         data object None : DeviceResult
         data object Failed : DeviceResult
     }
@@ -31,7 +31,7 @@ object ClaudeApi {
     private const val TIMEOUT_MS = 15_000
 
     fun fetchDevice(credentials: Credentials): DeviceResult {
-        val url = URL("https://claude.ai/api/organizations/${credentials.orgId}/cowork/remote_devices")
+        val url = URL("https://claude.ai/api/organizations/${credentials.orgId}/cowork/devices")
         val conn = url.openConnection() as HttpURLConnection
         return try {
             conn.connectTimeout = TIMEOUT_MS
@@ -51,23 +51,19 @@ object ClaudeApi {
         }
     }
 
-    internal fun parseDevices(body: String): DeviceResult {
-        val root = JSONObject(body)
-        val list = root.getJSONArray("devices")
-        val defaultId = root.optJSONObject("default_device")?.optString("id")?.takeIf { it.isNotBlank() }
-        val devices = (0 until list.length()).mapNotNull { i ->
-            val d = list.optJSONObject(i) ?: return@mapNotNull null
-            if (!d.isNull("revoked_at")) return@mapNotNull null
-            val id = d.optString("id")
-            val name = d.optString("display_name").takeIf { !d.isNull("display_name") && it.isNotBlank() }
-                ?: return@mapNotNull null
-            val seen = d.optString("last_seen_at").takeIf { !d.isNull("last_seen_at") && it.isNotBlank() }
-                ?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
-            id to RemoteDevice(name, seen)
-        }
-        val chosen = devices.firstOrNull { it.first == defaultId }?.second
-            ?: devices.maxByOrNull { it.second.lastSeenAt ?: 0L }?.second
-        return chosen?.let { DeviceResult.Found(it) } ?: DeviceResult.None
+    internal fun parseDevices(body: String, now: Long = System.currentTimeMillis()): DeviceResult {
+        val list = JSONObject(body).getJSONArray("devices")
+        val devices = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        val device = devices.firstOrNull { !it.optBoolean("stale", false) } ?: devices.firstOrNull()
+            ?: return DeviceResult.None
+        val name = device.optString("name").takeIf { !device.isNull("name") && it.isNotBlank() }
+            ?.replaceFirstChar { it.uppercaseChar() } ?: "Computer"
+        val pingAge = if (device.isNull("last_ping_age_ms")) null else device.optLong("last_ping_age_ms", -1L).takeIf { it >= 0 }
+        return DeviceResult.Found(
+            name = name,
+            connected = !device.optBoolean("stale", false),
+            lastPingAt = pingAge?.let { now - it },
+        )
     }
 
     /** Blocking; call off the main thread. */

@@ -58,8 +58,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 is ClaudeApi.Result.Ok -> {
                     store.saveUsage(result.fiveHour, result.weekly, result.resets, System.currentTimeMillis())
                     when (val device = withContext(Dispatchers.IO) { ClaudeApi.fetchDevice(credentials) }) {
-                        is ClaudeApi.DeviceResult.Found -> store.saveDevice(device.device)
-                        ClaudeApi.DeviceResult.None -> store.saveDevice(null)
+                        is ClaudeApi.DeviceResult.Found ->
+                            if (device.connected) store.saveDeviceConnected(device.name, device.lastPingAt)
+                            else store.saveDeviceDisconnected(device.name, device.lastPingAt)
+                        ClaudeApi.DeviceResult.None -> store.saveDeviceDisconnected(null, null)
                         ClaudeApi.DeviceResult.Failed -> Unit
                     }
                 }

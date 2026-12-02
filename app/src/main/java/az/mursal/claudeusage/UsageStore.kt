@@ -9,7 +9,7 @@ data class UsageWindow(val percent: Int?, val resetsAt: Long?)
 /** Free limit resets ("Reset for free" on the usage page). [expiresAt]: earliest expiry, epoch millis. */
 data class FreeResets(val count: Int, val expiresAt: Long?)
 
-data class RemoteDevice(val name: String, val lastSeenAt: Long?)
+data class DeviceStatus(val name: String, val connected: Boolean, val lastPingAt: Long?)
 
 data class Credentials(val cookie: String, val orgId: String, val userAgent: String)
 
@@ -24,7 +24,7 @@ data class Snapshot(
     val fetchedAt: Long,
     val errorMessage: String?,
     val refreshing: Boolean,
-    val device: RemoteDevice?,
+    val device: DeviceStatus?,
 )
 
 /**
@@ -65,15 +65,19 @@ class UsageStore(context: Context) {
             .apply()
     }
 
-    fun saveDevice(device: RemoteDevice?) {
+    fun saveDeviceConnected(name: String, lastPingAt: Long?) {
+        prefs.edit()
+            .putString(KEY_DEVICE_NAME, name)
+            .putBoolean(KEY_DEVICE_CONNECTED, true)
+            .putLong(KEY_DEVICE_PING, lastPingAt ?: System.currentTimeMillis())
+            .apply()
+    }
+
+    fun saveDeviceDisconnected(name: String?, lastPingAt: Long?) {
         prefs.edit().apply {
-            if (device == null) {
-                remove(KEY_DEVICE_NAME)
-                remove(KEY_DEVICE_SEEN)
-            } else {
-                putString(KEY_DEVICE_NAME, device.name)
-                putLong(KEY_DEVICE_SEEN, device.lastSeenAt ?: 0L)
-            }
+            name?.let { putString(KEY_DEVICE_NAME, it) }
+            putBoolean(KEY_DEVICE_CONNECTED, false)
+            lastPingAt?.let { putLong(KEY_DEVICE_PING, it) }
         }.apply()
     }
 
@@ -116,7 +120,11 @@ class UsageStore(context: Context) {
             errorMessage = prefs.getString(KEY_ERROR, null),
             refreshing = isRefreshing(),
             device = prefs.getString(KEY_DEVICE_NAME, null)?.let {
-                RemoteDevice(it, prefs.getLong(KEY_DEVICE_SEEN, 0L).takeIf { t -> t > 0L })
+                DeviceStatus(
+                    name = it,
+                    connected = prefs.getBoolean(KEY_DEVICE_CONNECTED, false),
+                    lastPingAt = prefs.getLong(KEY_DEVICE_PING, 0L).takeIf { t -> t > 0L },
+                )
             },
         )
     }
@@ -145,7 +153,8 @@ class UsageStore(context: Context) {
         const val KEY_RESETS_COUNT = "resets_count"
         const val KEY_RESETS_UNTIL = "resets_until"
         const val KEY_DEVICE_NAME = "device_name"
-        const val KEY_DEVICE_SEEN = "device_seen"
+        const val KEY_DEVICE_CONNECTED = "device_connected"
+        const val KEY_DEVICE_PING = "device_ping"
         const val PREFIX_FIVE = "five"
         const val PREFIX_WEEK = "week"
     }

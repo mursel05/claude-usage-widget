@@ -30,7 +30,6 @@ object WidgetRenderer {
     private const val TICK_MS = 60_000L
     private const val DIM_ALPHA = 100 // of 255
     private const val USAGE_PAGE = "https://claude.ai/settings/usage"
-    private const val DEVICE_FRESH_MS = 60 * 60_000L
 
     fun renderAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
@@ -139,19 +138,22 @@ object WidgetRenderer {
         }
     }
 
-    private fun bindDevice(context: Context, views: RemoteViews, device: RemoteDevice?, now: Long, dim: Boolean) {
+    private fun bindDevice(context: Context, views: RemoteViews, device: DeviceStatus?, now: Long, dim: Boolean) {
         if (device == null) {
             views.setViewVisibility(R.id.device_row, View.GONE)
             return
         }
         views.setViewVisibility(R.id.device_row, View.VISIBLE)
-        val seen = device.lastSeenAt
-        views.setTextViewText(R.id.device_text, seen?.let { "${device.name} · seen ${formatAgo(now - it)}" } ?: device.name)
-        val fresh = seen != null && now - seen < DEVICE_FRESH_MS
+        val label = when {
+            device.connected -> "${device.name} · Connected"
+            device.lastPingAt != null -> "Not connected since ${formatSince(device.lastPingAt, now)}"
+            else -> "Not connected"
+        }
+        views.setTextViewText(R.id.device_text, label)
         val day = palette(context, night = false)
         val night = palette(context, night = true)
-        val dayColor = withAlpha(if (fresh) day.online else day.secondary, dim)
-        val nightColor = withAlpha(if (fresh) night.online else night.secondary, dim)
+        val dayColor = withAlpha(if (device.connected) day.online else day.secondary, dim)
+        val nightColor = withAlpha(if (device.connected) night.online else night.secondary, dim)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             views.setColorStateList(
                 R.id.device_icon, "setImageTintList",
@@ -165,14 +167,12 @@ object WidgetRenderer {
         }
     }
 
-    internal fun formatAgo(ms: Long): String {
-        val min = ms.coerceAtLeast(0) / 60_000
-        return when {
-            min < 1 -> "just now"
-            min < 60 -> "${min}m ago"
-            min < 1440 -> "${min / 60}h ago"
-            else -> "${min / 1440}d ago"
-        }
+    private fun formatSince(epochMillis: Long, now: Long): String {
+        val zone = ZoneId.systemDefault()
+        val at = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val pattern = if (at.toLocalDate() == today) "HH:mm" else "MMM d"
+        return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(at)
     }
 
     private fun withAlpha(color: Int, dim: Boolean): Int =
