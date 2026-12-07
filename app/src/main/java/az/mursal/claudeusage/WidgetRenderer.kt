@@ -86,17 +86,21 @@ object WidgetRenderer {
             views.setViewVisibility(R.id.resets_row, View.GONE)
         } else {
             views.setViewVisibility(R.id.status, View.GONE)
-            if (resets != null && resets.count > 0) {
-                views.setTextViewText(
-                    R.id.resets_count,
-                    if (resets.count == 1) "1 free reset" else "${resets.count} free resets",
-                )
-                views.setTextViewText(R.id.resets_until, resets.expiresAt?.let { "until ${formatDay(it)}" } ?: "")
-                views.setOnClickPendingIntent(R.id.resets_row, usagePageIntent(context))
-                views.setViewVisibility(R.id.resets_row, View.VISIBLE)
-            } else {
-                views.setViewVisibility(R.id.resets_row, View.GONE)
-            }
+            val count = resets?.count ?: 0
+            val available = count > 0
+            views.setTextViewText(
+                R.id.resets_count,
+                when (count) {
+                    0 -> context.getString(R.string.no_free_resets)
+                    1 -> "1 free reset"
+                    else -> "$count free resets"
+                },
+            )
+            val until = resets?.expiresAt?.takeIf { available }?.let { "until ${formatDay(it)}" }
+            views.setTextViewText(R.id.resets_until, until ?: "")
+            bindResetsColors(context, views, available)
+            views.setOnClickPendingIntent(R.id.resets_row, usagePageIntent(context))
+            views.setViewVisibility(R.id.resets_row, View.VISIBLE)
         }
         return views
     }
@@ -135,6 +139,26 @@ object WidgetRenderer {
             views.setImageViewBitmap(ringId, ringBitmap(pct, p.arc(pct)))
             views.setTextColor(pctId, withAlpha(p.pctText(pct), dim))
             views.setTextColor(resetId, withAlpha(p.secondary, dim))
+        }
+    }
+
+    private fun bindResetsColors(context: Context, views: RemoteViews, available: Boolean) {
+        val day = palette(context, night = false)
+        val night = palette(context, night = true)
+        val iconDay = if (available) day.accent else day.secondary
+        val iconNight = if (available) night.accent else night.secondary
+        val textDay = if (available) day.primary else day.secondary
+        val textNight = if (available) night.primary else night.secondary
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColorStateList(
+                R.id.resets_icon, "setImageTintList",
+                ColorStateList.valueOf(iconDay), ColorStateList.valueOf(iconNight),
+            )
+            views.setColorInt(R.id.resets_count, "setTextColor", textDay, textNight)
+        } else {
+            val night0 = isNight(context)
+            views.setInt(R.id.resets_icon, "setColorFilter", if (night0) iconNight else iconDay)
+            views.setTextColor(R.id.resets_count, if (night0) textNight else textDay)
         }
     }
 

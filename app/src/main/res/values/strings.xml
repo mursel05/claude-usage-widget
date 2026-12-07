@@ -5,6 +5,7 @@
     <string name="label_five_hour">5-hour</string>
     <string name="label_weekly">Weekly</string>
     <string name="placeholder">—</string>
+    <string name="no_free_resets">No free resets</string>
     <string name="updating">Updating…</string>
     <string name="signin_title">Claude usage</string>
     <string name="signin_title_expired">Session expired</string>
